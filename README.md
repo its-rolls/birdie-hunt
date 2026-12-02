@@ -68,5 +68,4 @@ All of it was tested: milestones 1 to 10 load with no console errors, the core t
 
 1. Read the **Read first** doc it points to.
 2. Type or copy the code. Typing it is slower but it is how you learn it.
-3. Do every item under **Check it works**, with the browser console open (F12).
-4. Commit. One commit per milestone means you can always get back to a working app.
+
