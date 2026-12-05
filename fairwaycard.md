@@ -450,7 +450,7 @@ function viewTournament(main, t){
     h('div',{class:'small muted'}, 'Tap a row to enter that player’s scores.'));
   main.append(lbPanel);
 
-  // scoring panel
+  // scoring 
   const e = entries.find(x=>x.id===S.scoringEntry);
   if (e){
     const holes = (e.holes||[]).slice(); while (holes.length<18) holes.push(null);
