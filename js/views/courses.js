@@ -44,6 +44,20 @@ function courseForm(){
 }
 
 /* ---------- Find courses near me (OpenStreetMap, no key needed) ---------- */
+// Public map servers, tried in order until one answers. The first two welcome use from apps.
+const OVERPASS_URLS = ['https://overpass.private.coffee/api/interpreter', 'https://maps.vk.com/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter'];
+async function overpass(q){
+  let last;
+  for (const url of OVERPASS_URLS){
+    const ctl = new AbortController(), timer = setTimeout(()=>ctl.abort(), 20000);
+    try {
+      const res = await fetch(url, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, referrerPolicy:'origin', signal:ctl.signal});
+      if (!res.ok) throw new Error(url+' answered '+res.status);
+      return await res.json();
+    } catch(x){ last = x; } finally { clearTimeout(timer); }
+  }
+  throw last;
+}
 function kmBetween(a,b,c,d){ const R=6371, r=x=>x*Math.PI/180, dl=r(c-a), dn=r(d-b);
   const x=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2; return 2*R*Math.asin(Math.sqrt(x)); }
 function findNearby(){
@@ -53,10 +67,8 @@ function findNearby(){
     const {latitude:lat, longitude:lon} = pos.coords;
     const q = '[out:json][timeout:25];nwr["leisure"="golf_course"](around:30000,'+lat+','+lon+');out center tags 80;';
     try {
-      const res = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
-      if (!res.ok) throw new Error('HTTP '+res.status);
       const seen = new Set(), list = [];
-      for (const e of (await res.json()).elements||[]){
+      for (const e of (await overpass(q)).elements||[]){
         const name = e.tags && (e.tags.name || e.tags['name:en']); const p = e.center || e;
         if (!name || p.lat==null || seen.has(name)) continue; seen.add(name);
         list.push({name, type:e.type, id:e.id, lat:p.lat, lon:p.lon, km:kmBetween(lat,lon,p.lat,p.lon)});
@@ -88,10 +100,8 @@ function searchByName(text){
     const q = '[out:json][timeout:25];area["ISO3166-1"="'+SEARCH_COUNTRY+'"][admin_level=2]->.k;'
       + '(nwr["leisure"="golf_course"]["name"~"'+re+'",i](area.k);nwr["leisure"="golf_course"]["alt_name"~"'+re+'",i](area.k););out center tags 30;';
     try {
-      const res = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
-      if (!res.ok) throw new Error('HTTP '+res.status);
       const seen = new Set(), list = [];
-      for (const e of (await res.json()).elements||[]){
+      for (const e of (await overpass(q)).elements||[]){
         const name = e.tags && (e.tags.name || e.tags['name:en']); const p = e.center || e;
         if (!name || p.lat==null || seen.has(name)) continue; seen.add(name);
         list.push({name, type:e.type, id:e.id, lat:p.lat, lon:p.lon, km:null});
@@ -124,10 +134,8 @@ async function pickCourse(d, c){
   const where = c.type==='way' ? '(area:'+(2400000000+c.id)+')' : c.type==='relation' ? '(area:'+(3600000000+c.id)+')' : '(around:1500,'+c.lat+','+c.lon+')';
   const q = '[out:json][timeout:25];way["golf"="hole"]'+where+';out tags;';
   try {
-    const res = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
-    if (!res.ok) throw new Error('HTTP '+res.status);
     let pars=0, sis=0;
-    for (const e of (await res.json()).elements||[]){
+    for (const e of (await overpass(q)).elements||[]){
       const t=e.tags||{}, n=parseInt(t.ref,10);
       if (!(n>=1 && n<=18)) continue;
       const par=parseInt(t.par,10), si=parseInt(t.handicap,10);
