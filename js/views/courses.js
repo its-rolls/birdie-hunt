@@ -29,10 +29,10 @@ function courseForm(){
       if (!(slope>=55 && slope<=155)) return err.textContent='Slope must be between 55 and 155 (113 is average).';
       if (d.par.some(p=>!(p>=3&&p<=6))) return err.textContent='Each par must be 3, 4, 5 or 6.';
       const si = d.si.map(Number); if (new Set(si).size!==18 || si.some(x=>x<1||x>18)) return err.textContent='Stroke indexes must use each number 1 to 18 exactly once.';
-      try { await store.set('courses', uid(), {name:d.name.trim(), tee:d.tee.trim(), rating, slope, par:d.par.map(Number), si, createdAt:Date.now()}); } catch(x){ return fail(x); }
-      S.courseForm=null; S.showNewC=false; render();
+      try { await store.set('courses', uid(), {name:d.name.trim(), tee:d.tee.trim(), rating, slope, ...(d.lat!=null?{lat:d.lat, lon:d.lon}:{}), par:d.par.map(Number), si, createdAt:Date.now()}); } catch(x){ return fail(x); }
+      S.courseForm=null; S.showNewC=false; S.near=null; render();
     }},
-    h('h3',{},'New course'),
+    h('h3',{},'New course'), nearbyBox(d),
     h('div',{class:'fields'},
       h('label',{class:'f'},'Course name', h('input',{id:'c-name',value:d.name,oninput:e=>d.name=e.target.value})),
       h('label',{class:'f'},'Tee', select('c-tee', ['Blue','White','Red'].map(t=>({value:t,label:t})), d.tee, v=>d.tee=v)),
@@ -41,3 +41,42 @@ function courseForm(){
     grid('par','Par'), grid('si','Stroke index'),
     err, h('div',{}, h('button',{class:'primary',type:'submit'},'Save course')));
 }
+ 
+/* ---------- Find courses near me (OpenStreetMap, no key needed) ---------- */
+function kmBetween(a,b,c,d){ const R=6371, r=x=>x*Math.PI/180, dl=r(c-a), dn=r(d-b);
+  const x=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2; return 2*R*Math.asin(Math.sqrt(x)); }
+function findNearby(){
+  if (!navigator.geolocation){ S.near={err:'This browser cannot share its location.'}; return render(); }
+  S.near={status:'loading'}; render();
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    const {latitude:lat, longitude:lon} = pos.coords;
+    const q = '[out:json][timeout:25];nwr["leisure"="golf_course"](around:30000,'+lat+','+lon+');out center tags 80;';
+    try {
+      const res = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if (!res.ok) throw new Error('HTTP '+res.status);
+      const seen = new Set(), list = [];
+      for (const e of (await res.json()).elements||[]){
+        const name = e.tags && (e.tags.name || e.tags['name:en']); const p = e.center || e;
+        if (!name || p.lat==null || seen.has(name)) continue; seen.add(name);
+        list.push({name, lat:p.lat, lon:p.lon, km:kmBetween(lat,lon,p.lat,p.lon)});
+      }
+      S.near={list:list.sort((a,b)=>a.km-b.km).slice(0,15)};
+    } catch(x){ S.near={err:'Could not reach the course finder. Check your connection and try again.'}; }
+    render();
+  }, err=>{ S.near={err: err.code===1 ? 'Location is blocked. Allow location for this site in your browser settings, then try again.' : 'Could not get your location. Try again outdoors or with location turned on.'}; render(); },
+  {timeout:15000, maximumAge:600000});
+}
+function nearbyBox(d){
+  const n = S.near || {};
+  const box = h('div',{class:'stack'},
+    h('div',{class:'row'},
+      h('button',{type:'button',class:'ghost',disabled:n.status==='loading',onclick:findNearby}, n.status==='loading'?'Finding courses near you…':'Find courses near me'),
+      n.err ? h('span',{class:'small',style:'color:var(--danger)'}, n.err) : null));
+  if (n.list) box.append(n.list.length
+    ? h('div',{class:'stack'}, h('div',{class:'small muted'},'Tap your course to fill in its name, then add the rating and slope from the scorecard.'),
+        n.list.map(c=>h('button',{type:'button',class:'ghost',style:'text-align:left',onclick:()=>{ d.name=c.name; d.lat=c.lat; d.lon=c.lon; S.near=null; render(); }},
+          c.name+' \u00b7 '+(c.km<10?c.km.toFixed(1):Math.round(c.km))+' km')))
+    : h('div',{class:'small muted'},'No golf courses found within 30 km. Type the name in yourself.'));
+  return box;
+}
+ 
