@@ -30,14 +30,15 @@ function courseForm(){
       if (d.par.some(p=>!(p>=3&&p<=6))) return err.textContent='Each par must be 3, 4, 5 or 6.';
       const si = d.si.map(Number); if (new Set(si).size!==18 || si.some(x=>x<1||x>18)) return err.textContent='Stroke indexes must use each number 1 to 18 exactly once.';
       try { await store.set('courses', uid(), {name:d.name.trim(), tee:d.tee.trim(), rating, slope, ...(d.lat!=null?{lat:d.lat, lon:d.lon}:{}), par:d.par.map(Number), si, createdAt:Date.now()}); } catch(x){ return fail(x); }
-      S.courseForm=null; S.showNewC=false; S.near=null; S.findText=''; render();
+      S.courseForm=null; S.showNewC=false; S.near=null; render();
     }},
-    h('h3',{},'New course'), nearbyBox(d),
+    h('h3',{},'New course'),
     h('div',{class:'fields'},
-      h('label',{class:'f'},'Course name', h('input',{id:'c-name',value:d.name,oninput:e=>d.name=e.target.value})),
+      h('label',{class:'f'},'Course name', h('input',{id:'c-name',value:d.name,placeholder:'Start typing, e.g. Ruiru',autocomplete:'off',oninput:e=>{ d.name=e.target.value; d.lat=d.lon=null; searchByName(e.target.value); }})),
       h('label',{class:'f'},'Tee', select('c-tee', ['Blue','White','Red'].map(t=>({value:t,label:t})), d.tee, v=>d.tee=v)),
       h('label',{class:'f'},'Course rating', h('input',{id:'c-rating',type:'number',step:'0.1',value:d.rating,placeholder:'71.8',oninput:e=>d.rating=e.target.value})),
       h('label',{class:'f'},'Slope rating', h('input',{id:'c-slope',type:'number',value:d.slope,placeholder:'128',oninput:e=>d.slope=e.target.value}))),
+    nearbyBox(d),
     grid('par','Par'), grid('si','Stroke index'),
     err, h('div',{}, h('button',{class:'primary',type:'submit'},'Save course')));
 }
@@ -63,7 +64,7 @@ function findNearby(){
       S.near={list:list.sort((a,b)=>a.km-b.km).slice(0,15)};
     } catch(x){ S.near={err:'Could not reach the course finder. Check your connection and try again.'}; }
     render();
-  }, err=>{ S.near={err: err.code===1 ? 'Location is blocked. Type the course name in the search box instead, or allow location for this site in your browser settings.' : 'Could not get your location. Type the course name in the search box instead.'}; render(); },
+  }, err=>{ S.near={err: err.code===1 ? 'Location is blocked. Start typing the course name instead, or allow location for this site in your browser settings.' : 'Could not get your location. Start typing the course name instead.'}; render(); },
   {timeout:15000, maximumAge:600000});
 }
 // Name search looks in this country (ISO code). Change it to search somewhere else.
@@ -105,17 +106,14 @@ function nearbyBox(d){
   const n = S.near || {};
   const box = h('div',{class:'stack'},
     h('div',{class:'row'},
-      h('button',{type:'button',class:'ghost',disabled:n.status==='loading',onclick:findNearby}, n.status==='loading'?'Finding courses near you…':'Find courses near me'),
-      h('input',{id:'c-find',type:'search',placeholder:'…or type a course name, e.g. Ruiru',autocomplete:'off',value:S.findText||'',style:'flex:1;min-width:12em',
-        oninput:e=>{ S.findText=e.target.value; searchByName(e.target.value); },
-        onkeydown:e=>{ if (e.key==='Enter'){ e.preventDefault(); searchByName(e.target.value); } }})),
+      h('button',{type:'button',class:'ghost',disabled:n.status==='loading',onclick:findNearby}, n.status==='loading'?'Finding courses near you…':'Find courses near me')),
     n.err ? h('div',{class:'small',style:'color:var(--danger)'}, n.err) : null,
     n.status==='searching' ? h('div',{class:'small muted'},'Searching…') : null);
   if (n.list) box.append(n.list.length
     ? h('div',{class:'stack'}, h('div',{class:'small muted'},'Tap your course to fill in its name and holes, then add the rating and slope from the scorecard.'),
-        n.list.map(c=>h('button',{type:'button',class:'ghost',style:'text-align:left',onclick:()=>{ S.findText=''; pickCourse(d,c); }},
+        n.list.map(c=>h('button',{type:'button',class:'ghost',style:'text-align:left',onclick:()=>pickCourse(d,c)},
           c.km==null ? c.name : c.name+' · '+(c.km<10?c.km.toFixed(1):Math.round(c.km))+' km')))
-    : h('div',{class:'small muted'}, n.byName ? 'No golf course found matching "'+n.query+'". Try another part of the name, or type the details in yourself.' : 'No golf courses found within 30 km. Search by name above, or type the details in yourself.'));
+    : h('div',{class:'small muted'}, n.byName ? 'No mapped golf course matches "'+n.query+'". Keep typing the name and enter the holes yourself.' : 'No golf courses found within 30 km. Type the course name instead.'));
   if (d.holeInfo) box.append(h('div',{class:'small'+(d.holeInfo.ok?'':' muted')}, d.holeInfo.text));
   return box;
 }
