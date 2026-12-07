@@ -30,7 +30,7 @@ function courseForm(){
       if (d.par.some(p=>!(p>=3&&p<=6))) return err.textContent='Each par must be 3, 4, 5 or 6.';
       const si = d.si.map(Number); if (new Set(si).size!==18 || si.some(x=>x<1||x>18)) return err.textContent='Stroke indexes must use each number 1 to 18 exactly once.';
       try { await store.set('courses', uid(), {name:d.name.trim(), tee:d.tee.trim(), rating, slope, ...(d.lat!=null?{lat:d.lat, lon:d.lon}:{}), par:d.par.map(Number), si, createdAt:Date.now()}); } catch(x){ return fail(x); }
-      S.courseForm=null; S.showNewC=false; S.near=null; render();
+      S.courseForm=null; S.showNewC=false; S.near=null; S.findText=''; render();
     }},
     h('h3',{},'New course'), nearbyBox(d),
     h('div',{class:'fields'},
@@ -63,20 +63,59 @@ function findNearby(){
       S.near={list:list.sort((a,b)=>a.km-b.km).slice(0,15)};
     } catch(x){ S.near={err:'Could not reach the course finder. Check your connection and try again.'}; }
     render();
-  }, err=>{ S.near={err: err.code===1 ? 'Location is blocked. Allow location for this site in your browser settings, then try again.' : 'Could not get your location. Try again outdoors or with location turned on.'}; render(); },
+  }, err=>{ S.near={err: err.code===1 ? 'Location is blocked. Type the course name in the search box instead, or allow location for this site in your browser settings.' : 'Could not get your location. Type the course name in the search box instead.'}; render(); },
   {timeout:15000, maximumAge:600000});
+}
+// Name search looks in this country (ISO code). Change it to search somewhere else.
+const SEARCH_COUNTRY = 'KE';
+let searchSeq = 0, searchTimer = null;
+function renderKeepFocus(){
+  const a = document.activeElement, id = a && a.id, pos = a && a.selectionStart;
+  render();
+  const e = id && document.getElementById(id);
+  if (e && e !== document.activeElement){ e.focus(); try { e.setSelectionRange(pos, pos); } catch(x){} }
+}
+function searchByName(text){
+  clearTimeout(searchTimer);
+  const t = text.trim();
+  if (t.length < 3){ if (S.near && S.near.byName){ S.near=null; renderKeepFocus(); } return; }
+  searchTimer = setTimeout(async ()=>{
+    const seq = ++searchSeq;
+    S.near = {status:'searching', byName:true}; renderKeepFocus();
+    const re = t.replace(/[^\p{L}\p{N} '&-]/gu, ''); // letters, digits, spaces and ' & - only
+    if (!re){ S.near=null; return renderKeepFocus(); }
+    const q = '[out:json][timeout:25];area["ISO3166-1"="'+SEARCH_COUNTRY+'"][admin_level=2]->.k;'
+      + '(nwr["leisure"="golf_course"]["name"~"'+re+'",i](area.k);nwr["leisure"="golf_course"]["alt_name"~"'+re+'",i](area.k););out center tags 30;';
+    try {
+      const res = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if (!res.ok) throw new Error('HTTP '+res.status);
+      const seen = new Set(), list = [];
+      for (const e of (await res.json()).elements||[]){
+        const name = e.tags && (e.tags.name || e.tags['name:en']); const p = e.center || e;
+        if (!name || p.lat==null || seen.has(name)) continue; seen.add(name);
+        list.push({name, type:e.type, id:e.id, lat:p.lat, lon:p.lon, km:null});
+      }
+      if (seq !== searchSeq) return;
+      S.near = {byName:true, query:t, list:list.sort((a,b)=>a.name.localeCompare(b.name)).slice(0,15)};
+    } catch(x){ if (seq !== searchSeq) return; S.near = {byName:true, err:'Could not reach the course finder. Check your connection and try again.'}; }
+    renderKeepFocus();
+  }, 600);
 }
 function nearbyBox(d){
   const n = S.near || {};
   const box = h('div',{class:'stack'},
     h('div',{class:'row'},
       h('button',{type:'button',class:'ghost',disabled:n.status==='loading',onclick:findNearby}, n.status==='loading'?'Finding courses near you…':'Find courses near me'),
-      n.err ? h('span',{class:'small',style:'color:var(--danger)'}, n.err) : null));
+      h('input',{id:'c-find',type:'search',placeholder:'…or type a course name, e.g. Ruiru',autocomplete:'off',value:S.findText||'',style:'flex:1;min-width:12em',
+        oninput:e=>{ S.findText=e.target.value; searchByName(e.target.value); },
+        onkeydown:e=>{ if (e.key==='Enter'){ e.preventDefault(); searchByName(e.target.value); } }})),
+    n.err ? h('div',{class:'small',style:'color:var(--danger)'}, n.err) : null,
+    n.status==='searching' ? h('div',{class:'small muted'},'Searching…') : null);
   if (n.list) box.append(n.list.length
-    ? h('div',{class:'stack'}, h('div',{class:'small muted'},'Tap your course to fill in its name, then add the rating and slope from the scorecard.'),
-        n.list.map(c=>h('button',{type:'button',class:'ghost',style:'text-align:left',onclick:()=>pickCourse(d,c)},
-          c.name+' \u00b7 '+(c.km<10?c.km.toFixed(1):Math.round(c.km))+' km')))
-    : h('div',{class:'small muted'},'No golf courses found within 30 km. Type the name in yourself.'));
+    ? h('div',{class:'stack'}, h('div',{class:'small muted'},'Tap your course to fill in its name and holes, then add the rating and slope from the scorecard.'),
+        n.list.map(c=>h('button',{type:'button',class:'ghost',style:'text-align:left',onclick:()=>{ S.findText=''; pickCourse(d,c); }},
+          c.km==null ? c.name : c.name+' · '+(c.km<10?c.km.toFixed(1):Math.round(c.km))+' km')))
+    : h('div',{class:'small muted'}, n.byName ? 'No golf course found matching "'+n.query+'". Try another part of the name, or type the details in yourself.' : 'No golf courses found within 30 km. Search by name above, or type the details in yourself.'));
   if (d.holeInfo) box.append(h('div',{class:'small'+(d.holeInfo.ok?'':' muted')}, d.holeInfo.text));
   return box;
 }
