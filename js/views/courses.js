@@ -41,7 +41,7 @@ function courseForm(){
     grid('par','Par'), grid('si','Stroke index'),
     err, h('div',{}, h('button',{class:'primary',type:'submit'},'Save course')));
 }
- 
+
 /* ---------- Find courses near me (OpenStreetMap, no key needed) ---------- */
 function kmBetween(a,b,c,d){ const R=6371, r=x=>x*Math.PI/180, dl=r(c-a), dn=r(d-b);
   const x=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2; return 2*R*Math.asin(Math.sqrt(x)); }
@@ -58,7 +58,7 @@ function findNearby(){
       for (const e of (await res.json()).elements||[]){
         const name = e.tags && (e.tags.name || e.tags['name:en']); const p = e.center || e;
         if (!name || p.lat==null || seen.has(name)) continue; seen.add(name);
-        list.push({name, lat:p.lat, lon:p.lon, km:kmBetween(lat,lon,p.lat,p.lon)});
+        list.push({name, type:e.type, id:e.id, lat:p.lat, lon:p.lon, km:kmBetween(lat,lon,p.lat,p.lon)});
       }
       S.near={list:list.sort((a,b)=>a.km-b.km).slice(0,15)};
     } catch(x){ S.near={err:'Could not reach the course finder. Check your connection and try again.'}; }
@@ -74,9 +74,32 @@ function nearbyBox(d){
       n.err ? h('span',{class:'small',style:'color:var(--danger)'}, n.err) : null));
   if (n.list) box.append(n.list.length
     ? h('div',{class:'stack'}, h('div',{class:'small muted'},'Tap your course to fill in its name, then add the rating and slope from the scorecard.'),
-        n.list.map(c=>h('button',{type:'button',class:'ghost',style:'text-align:left',onclick:()=>{ d.name=c.name; d.lat=c.lat; d.lon=c.lon; S.near=null; render(); }},
+        n.list.map(c=>h('button',{type:'button',class:'ghost',style:'text-align:left',onclick:()=>pickCourse(d,c)},
           c.name+' \u00b7 '+(c.km<10?c.km.toFixed(1):Math.round(c.km))+' km')))
     : h('div',{class:'small muted'},'No golf courses found within 30 km. Type the name in yourself.'));
+  if (d.holeInfo) box.append(h('div',{class:'small'+(d.holeInfo.ok?'':' muted')}, d.holeInfo.text));
   return box;
 }
- 
+async function pickCourse(d, c){
+  d.name=c.name; d.lat=c.lat; d.lon=c.lon; S.near=null;
+  d.holeInfo={text:'Loading hole details for '+c.name+'…'}; render();
+  // Holes mapped inside the course outline; a course mapped only as a point uses a 1.5 km circle.
+  const where = c.type==='way' ? '(area:'+(2400000000+c.id)+')' : c.type==='relation' ? '(area:'+(3600000000+c.id)+')' : '(around:1500,'+c.lat+','+c.lon+')';
+  const q = '[out:json][timeout:25];way["golf"="hole"]'+where+';out tags;';
+  try {
+    const res = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+    if (!res.ok) throw new Error('HTTP '+res.status);
+    let pars=0, sis=0;
+    for (const e of (await res.json()).elements||[]){
+      const t=e.tags||{}, n=parseInt(t.ref,10);
+      if (!(n>=1 && n<=18)) continue;
+      const par=parseInt(t.par,10), si=parseInt(t.handicap,10);
+      if (par>=3 && par<=6){ d.par[n-1]=par; pars++; }
+      if (si>=1 && si<=18){ d.si[n-1]=si; sis++; }
+    }
+    pars=Math.min(pars,18); sis=Math.min(sis,18);
+    d.holeInfo = !pars ? {text:c.name+' has no hole-by-hole details on the map yet. Enter the par and stroke index from the scorecard.'}
+      : {ok:true, text:'Filled par for '+pars+' of 18 holes'+(sis?' and stroke index for '+sis:'')+' from the map.'+(pars<18||sis<18?' Check the rest against the scorecard.':' Check them against the scorecard before saving.')};
+  } catch(x){ d.holeInfo={text:'Could not load hole details. Enter the par and stroke index from the scorecard.'}; }
+  if (S.courseForm===d) render();
+}
