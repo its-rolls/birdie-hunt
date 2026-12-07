@@ -1,3 +1,4 @@
+/* ======================= COURSES ======================= */
 function viewCourses(main){
   main.append(h('div',{class:'row between'},
     h('div',{}, h('h1',{},'Courses'), h('div',{class:'muted'},'Rating and slope come from the scorecard or your national golf body, for the tee you play.')),
@@ -16,7 +17,7 @@ function viewCourses(main){
   main.append(grid);
 }
 function courseForm(){
-  const d = S.courseForm ||= {name:'', tee:'', rating:'', slope:'', par:[4,4,3,5,4,4,3,4,5, 4,3,5,4,4,4,3,5,4], si:[7,3,15,11,1,9,17,5,13, 8,16,12,2,6,10,18,14,4]};
+  const d = S.courseForm ||= {name:'', tee:'White', rating:'', slope:'', par:[4,4,3,5,4,4,3,4,5, 4,3,5,4,4,4,3,5,4], si:[7,3,15,11,1,9,17,5,13, 8,16,12,2,6,10,18,14,4]};
   const err = h('div',{class:'small',style:'color:var(--danger)'});
   const grid = (key, label) => h('div',{class:'stack'}, h('div',{class:'f small muted',style:'font-weight:600;text-transform:uppercase;letter-spacing:.06em;font-size:12px'}, label),
     [0,9].map(a=>h('div',{class:'pairs'}, Array.from({length:9},(_,j)=>a+j).map(i=>h('div',{}, h('div',{class:'hl'},i+1), h('input',{id:key+i,type:'number',inputmode:'numeric',min:1,max:key==='si'?18:6,value:d[key][i],'aria-label':label+' hole '+(i+1),oninput:e=>d[key][i]=+e.target.value}))))));
@@ -34,7 +35,7 @@ function courseForm(){
     h('h3',{},'New course'),
     h('div',{class:'fields'},
       h('label',{class:'f'},'Course name', h('input',{id:'c-name',value:d.name,oninput:e=>d.name=e.target.value})),
-      h('label',{class:'f'},'Tee', h('input',{id:'c-tee',value:d.tee,placeholder:'White',oninput:e=>d.tee=e.target.value})),
+      h('label',{class:'f'},'Tee', select('c-tee', ['Blue','White','Red'].map(t=>({value:t,label:t})), d.tee, v=>d.tee=v)),
       h('label',{class:'f'},'Course rating', h('input',{id:'c-rating',type:'number',step:'0.1',value:d.rating,placeholder:'71.8',oninput:e=>d.rating=e.target.value})),
       h('label',{class:'f'},'Slope rating', h('input',{id:'c-slope',type:'number',value:d.slope,placeholder:'128',oninput:e=>d.slope=e.target.value}))),
     grid('par','Par'), grid('si','Stroke index'),
